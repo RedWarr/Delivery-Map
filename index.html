@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Delivery map</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deliveries">
+<meta name="theme-color" content="#c3241a">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c3241a'/%3E%3Cpath d='M14 24h36l-5 28H19zM20 24c0-16 24-16 24 0' fill='none' stroke='%23fff' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+/* Overpass is drawn from US highway signs. Red = on the road, gold = waiting, grey = done. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#171413);--ink:light-dark(#1b1614,#f6efeb);--dim:light-dark(#675d58,#b3a59e);--line:light-dark(#e3dcd8,#38302d);--soft:light-dark(#f6f1ee,#231e1c);--red:light-dark(#c3241a,#e5463a);--redtext:light-dark(#b01f16,#ff8a7f);--gold:#f4b52e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,system-ui,sans-serif;display:grid;grid-template-rows:42dvh minmax(0,1fr) auto;overflow:hidden}
+h1,h2,h3,p{margin:0}h2{font-size:22px;font-weight:800;line-height:1.15}h3{font-size:17px;font-weight:800}
+.dim{color:var(--dim)}.small{font-size:14px}.bad{color:var(--redtext);font-weight:600}
+button,.btn{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.main{background:var(--red);border-color:var(--red);color:#fff}:root .main{background:#c3241a;border-color:#c3241a}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:46px;padding:9px 12px;border:1px solid var(--dim);border-radius:10px;background:var(--bg);color:var(--ink)}
+label{display:block;font-size:14px;font-weight:600}label>input,label>select,label>textarea{margin-top:4px;font-weight:400}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* map */
+#mapwrap{position:relative;background:var(--soft);isolation:isolate}#map{position:absolute;inset:0;background:var(--soft);font:inherit}
+@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.88)}}
+.pin{display:grid;place-items:center;border-radius:50% 50% 50% 0;transform:rotate(-45deg);width:34px;height:34px;border:2px solid #fff;box-shadow:0 2px 6px #0007;font:800 15px/1 Overpass,sans-serif}
+.pin b{transform:rotate(45deg);padding-top:2px}.pin.wait{background:var(--gold);color:#241a00}.pin.out{background:#c3241a;color:#fff}.pin.done{background:#8b817c;color:#fff;width:24px;height:24px;font-size:12px}
+.shop{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#1b1614;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px #0007}
+.me{width:20px;height:20px;border-radius:50%;background:#1a6fe0;border:3px solid #fff;box-shadow:0 0 0 6px #1a6fe044}
+.mapbtns{position:absolute;right:10px;bottom:26px;z-index:500;display:grid;gap:8px}.mapbtns button{width:46px;height:46px;padding:0;box-shadow:0 1px 5px #0005}
+.mapbtns [aria-pressed=true]{background:#1a6fe0;color:#fff}
+#pick{position:absolute;inset:0;z-index:600;pointer-events:none}#pick i{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px;border:3px solid #c3241a;border-radius:50%;box-shadow:0 0 0 2px #fff}
+#pick i::after{content:"";position:absolute;inset:9px;border-radius:50%;background:#c3241a}
+#pick div{position:absolute;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));display:flex;gap:8px;pointer-events:auto}#pick .main{flex:1}
+/* panel */
+#panel{overflow-y:auto;overscroll-behavior:contain;padding:14px 16px 24px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>.grow{flex:1}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+section{margin-top:20px}
+.stop{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 10px}
+.num{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;padding-top:2px;background:var(--gold);color:#241a00}.num.out{background:#c3241a;color:#fff}
+.stop p{overflow-wrap:anywhere}.stop .row{margin-top:8px}.note{background:var(--soft);border-radius:8px;padding:6px 10px;margin-top:6px}
+.eta{float:right;font-weight:800;margin-left:8px}
+.empty{background:var(--soft);border-radius:12px;padding:18px;margin-top:14px}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border-block:1px solid var(--line);margin-top:12px}.big div{background:var(--bg);padding:12px 4px}.big b{display:block;font-size:30px;line-height:1.1;font-weight:800}
+.log{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}
+nav{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
+nav button{border:0;border-radius:0;min-height:54px;color:var(--dim);background:none}nav [aria-current=page]{color:var(--redtext);box-shadow:inset 0 3px var(--red);font-weight:800}
+/* dialogs */
+dialog{border:0;border-radius:16px;padding:18px;width:min(520px,calc(100vw - 20px));max-height:92dvh;overflow-y:auto;background:var(--bg);color:var(--ink)}dialog::backdrop{background:#0009}
+form{display:grid;gap:12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#hits{display:grid;border:1px solid var(--line);border-radius:10px;overflow:hidden}#hits button{border:0;border-radius:0;justify-content:start;text-align:left;display:block;font-weight:400;border-top:1px solid var(--line)}#hits button:first-child{border-top:0}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(68px + env(safe-area-inset-bottom));z-index:9;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}#toast button{background:none;color:inherit;border-color:currentColor;min-height:40px}
+@media(min-width:800px){body{grid-template:minmax(0,1fr) auto/400px minmax(0,1fr)}#mapwrap{grid-area:1/2/3/3}#panel{grid-area:1/1}nav{grid-area:2/1}}
+</style>
+</head>
+<body>
+<main id="mapwrap"><div id="map" aria-label="Delivery map"></div>
+  <div class="mapbtns"><button id="fit" aria-label="Show everything" title="Show everything"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 8V3h5M14 3h5v5M19 14v5h-5M8 19H3v-5"/></svg></button><button id="gps" aria-label="Show my location" aria-pressed="false" title="Show my location"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M19 3 3 10l7 2 2 7z"/></svg></button></div>
+  <div id="pick" hidden><i></i><div><button class="main" id="pickok">Use this spot</button><button id="pickno">Cancel</button></div></div>
+</main>
+<div id="panel"></div>
+<nav><button data-tab="run">Deliveries</button><button data-tab="shift">Shift</button><button data-tab="set">Settings</button></nav>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="orderdlg" aria-labelledby="ot"><form id="of" autocomplete="off">
+  <h2 id="ot">New delivery</h2>
+  <label>Address<input id="oaddr" required placeholder="Street number and name" enterkeyhint="search"></label>
+  <div id="hits" hidden></div>
+  <p id="ostat" class="small dim" role="status"></p>
+  <button type="button" id="opin">Place the pin on the map</button>
+  <div class="two"><label>Customer<input id="oname"></label><label>Phone<input id="ophone" type="tel"></label></div>
+  <div class="two"><label>Order total ($)<input id="ototal" inputmode="decimal"></label><label>Payment<select id="opay"><option value="paid">Already paid</option><option value="cash">Collect cash</option></select></label></div>
+  <label>Promised by<input id="odue" type="time"></label>
+  <label>Notes<textarea id="onote" rows="2" placeholder="Apartment, gate code, side door"></textarea></label>
+  <div class="row"><button class="main grow">Save delivery</button><button type="button" data-close>Cancel</button></div>
+  <button type="button" id="odel" class="bad" hidden>Delete this delivery</button>
+</form></dialog>
+<dialog id="donedlg" aria-labelledby="dt"><form id="df">
+  <div><h2 id="dt">Delivered</h2><p id="dwho" class="dim"></p></div>
+  <p id="dcash" class="note"></p>
+  <label>Tip ($)<input id="dtip" inputmode="decimal" placeholder="0.00"></label>
+  <div class="row"><button class="main grow">Mark delivered</button><button type="button" data-close>Cancel</button></div>
+</form></dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+{
+const $=id=>document.getElementById(id), KEY='delivery-map-v1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const money=n=>'$'+(+n||0).toFixed(2), num=v=>Math.max(0,parseFloat(String(v).replace(/[^\d.]/g,''))||0);
+const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const clock=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const START={shop:{name:'Great Wall',addr:'162 High St, Morgantown, WV 26505',lat:39.6285954,lng:-79.9566671},radius:6,stopMin:3,orders:[],run:null};
+let S=structuredClone(START), saveOk=true;
+try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&Array.isArray(r.orders))S={...S,...r}}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveOk=true}catch{saveOk=false;toast('This browser is not saving data. Turn off private browsing.')}};
+const miles=(a,b)=>{const r=Math.PI/180,h=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lng-a.lng)*r/2)**2;return 7917.5*Math.asin(Math.sqrt(h))};
+const outs=()=>S.orders.filter(o=>o.status==='out').sort((a,b)=>a.seq-b.seq), waits=()=>S.orders.filter(o=>o.status==='wait');
+const get=id=>S.orders.find(o=>o.id===id);
+let tab='run', logDay=day(Date.now()), route=null, planning=false, planId=0;
+
+/* ---------- map ---------- */
+let map,ring,line,shopM,meM,pins;
+if(window.L){
+  map=L.map('map',{zoomControl:false}).setView([S.shop.lat,S.shop.lng],13);
+  map.attributionControl.setPrefix('');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+  pins=L.layerGroup().addTo(map);
+  new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
+}else $('map').innerHTML='<p style="padding:20px">The map could not load. Check your connection and reopen the page.</p>';
+const icon=(html,w,h,ay)=>L.divIcon({className:'',html,iconSize:[w,h],iconAnchor:[w/2,ay]});
+function drawMap(){
+  if(!map)return;
+  ring?.remove();shopM?.remove();line?.remove();pins.clearLayers();
+  ring=L.circle(S.shop,{radius:S.radius*1609.34,color:'#c3241a',weight:2,dashArray:'6 6',fillOpacity:.04,interactive:false}).addTo(map);
+  shopM=L.marker(S.shop,{title:S.shop.name,icon:icon('<div class="shop"><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 9h16l-2 12H6zM7 9c0-7 10-7 10 0"/></svg></div>',40,40,20)}).addTo(map);
+  if(route?.path)line=L.polyline(route.path,{color:'#c3241a',weight:5,opacity:.85,dashArray:route.rough?'8 10':null}).addTo(map);
+  const n=outs();
+  const shown=S.orders.filter(o=>o.status!=='done'||day(o.doneAt)===day(Date.now()));
+  for(const o of shown){const s=o.status==='done'?24:34;
+    L.marker(o,{title:o.addr,zIndexOffset:o.status==='done'?0:500,icon:icon(`<div class="pin ${o.status}"><b>${o.status==='out'?n.indexOf(o)+1:o.status==='done'?'✓':'•'}</b></div>`,s,s,s*1.2)}).addTo(pins)
+     .on('click',()=>{tab='run';render();$('panel').querySelector(`[data-id="${o.id}"]`)?.scrollIntoView({block:'center'})});}
+}
+function fit(){if(!map)return;const a=S.orders.filter(o=>o.status!=='done');if(a.length)map.fitBounds(L.latLngBounds([S.shop,...a]),{padding:[44,44],maxZoom:16});else map.fitBounds(ring.getBounds())}
+$('fit').onclick=fit;
+
+/* ---------- GPS and screen lock ---------- */
+let watch=null,wake=null;
+$('gps').onclick=()=>{
+  if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;meM?.remove();meM=null;$('gps').ariaPressed='false';return}
+  if(!isSecureContext||!navigator.geolocation)return toast('Location only works once the page is online at an https address.');
+  let first=true;$('gps').ariaPressed='true';
+  watch=navigator.geolocation.watchPosition(p=>{const at=[p.coords.latitude,p.coords.longitude];if(!map)return;
+    meM?meM.setLatLng(at):meM=L.marker(at,{interactive:false,icon:icon('<div class="me"></div>',20,20,10)}).addTo(map);if(first){map.setView(at,15);first=false}},
+    e=>{if(e.code!==1)return;navigator.geolocation.clearWatch(watch);watch=null;$('gps').ariaPressed='false';toast('Location is blocked. Allow it for this page in your browser settings.')},{enableHighAccuracy:true,maximumAge:5000});
+};
+async function keepAwake(){try{if(outs().length&&document.visibilityState==='visible'){if(!wake||wake.released)wake=await navigator.wakeLock?.request('screen')}else{await wake?.release();wake=null}}catch{}}
+document.addEventListener('visibilitychange',keepAwake);
+
+/* ---------- route ---------- */
+// Starts at the last drop-off of this run (or the shop) and ends back at the shop.
+async function plan(keep=false){
+  const id=++planId, list=outs();
+  if(!list.length){route=null;planning=false;render();return}
+  const last=S.orders.filter(o=>o.status==='done'&&o.run===S.run).sort((a,b)=>b.doneAt-a.doneAt)[0];
+  const from=last||S.shop;
+  planning=true;route=null;render();
+  let order=list,legs,path,rough=false;
+  try{
+    const pts=[from,...list,S.shop].map(p=>`${p.lng},${p.lat}`).join(';'), trip=!keep&&list.length>1;
+    const r=await fetch(`https://router.project-osrm.org/${trip?'trip':'route'}/v1/driving/${pts}?overview=full&geometries=geojson${trip?'&source=first&destination=last&roundtrip=false':''}`,{signal:AbortSignal.timeout(9000)});
+    const j=await r.json();if(j.code!=='Ok')throw 0;
+    const t=(j.trips||j.routes)[0];
+    if(trip)order=list.map((o,i)=>[j.waypoints[i+1].waypoint_index,o]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+    legs=t.legs.map(l=>({mi:l.distance/1609.34,min:l.duration/60}));path=t.geometry.coordinates.map(c=>[c[1],c[0]]);
+    if(legs.length!==list.length+1)throw 0;
+  }catch{
+    rough=true;
+    if(!keep){const left=[...list];order=[];let at=from;while(left.length){left.sort((a,b)=>miles(at,a)-miles(at,b));order.push(at=left.shift())}}
+    const all=[from,...order,S.shop];legs=all.slice(1).map((p,i)=>{const mi=miles(all[i],p)*1.35;return{mi,min:mi/22*60}});path=all.map(p=>[p.lat,p.lng]);
+  }
+  if(id!==planId)return;
+  order.forEach((o,i)=>o.seq=i);
+  let t=Date.now();const eta={};order.forEach((o,i)=>{t+=legs[i].min*6e4;eta[o.id]=t;t+=S.stopMin*6e4});
+  route={legs,path,rough,eta,back:t+legs.at(-1).min*6e4,mi:legs.reduce((a,l)=>a+l.mi,0)};
+  planning=false;save();render();fit();
+}
+const dest=o=>o.pinned?`${o.lat},${o.lng}`:o.addr;
+const gmap=list=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(dest(list.at(-1)))+(list.length>1?'&waypoints='+encodeURIComponent(list.slice(0,-1).map(dest).join('|')):'');
+
+/* ---------- screens ---------- */
+function card(o,i,n){
+  const out=o.status==='out',e=route?.eta[o.id],d=miles(S.shop,o),late=e&&o.due&&e>o.due;
+  return `<article class="stop" data-id="${o.id}"><div class="num ${o.status}">${out?i+1:'•'}</div><div>
+  ${e?`<span class="eta ${late?'bad':''}">${clock(e)}${late?' late':''}</span>`:''}<h3>${esc(o.addr)}</h3>
+  <p class="small dim">${[o.name&&esc(o.name),d.toFixed(1)+' mi away',o.due&&'by '+clock(o.due),'added '+clock(o.created)].filter(Boolean).join(' · ')}</p>
+  ${d>S.radius?`<p class="small bad">Outside the ${S.radius} mile zone</p>`:''}
+  <p class="small"><b>${o.pay==='cash'?'Collect '+money(o.total)+' cash':'Paid'+(o.total?' · '+money(o.total):'')}</b></p>
+  ${o.note?`<p class="small note">${esc(o.note)}</p>`:''}
+  <div class="row">${out?`<button class="main" data-do="done">Delivered</button><a class="btn" target="_blank" rel="noopener" href="${esc(gmap([o]))}">Navigate</a>`:`<button class="main" data-do="take">Take it</button>`}
+  ${o.phone?`<a class="btn" href="tel:${esc(o.phone.replace(/[^\d+]/g,''))}">Call</a>`:''}
+  ${out&&i?`<button data-do="up">Move up</button>`:''}${out?`<button data-do="back">Put back</button>`:''}<button data-do="edit">Edit</button></div></div></article>`}
+const views={
+  run(){const o=outs(),w=waits();return `<div class="head"><h2>${o.length?`${o.length} ${o.length>1?'stops':'stop'} to go`:w.length?`${w.length} waiting`:'No deliveries yet'}</h2><button class="main" data-do="add">Add delivery</button></div>
+  ${o.length?`<p class="small dim" style="margin-top:6px">${planning?'Finding the best order…':route?`${route.mi.toFixed(1)} miles, back at ${esc(S.shop.name)} about ${clock(route.back)}${route.rough?'. Rough estimate, route service unavailable':''}`:''}</p>
+   <div class="row" style="margin-top:10px">${o.length>1?`<a class="btn grow" target="_blank" rel="noopener" href="${esc(gmap(o.slice(0,4)))}">Navigate ${o.length>4?'next 4':'all'} stops</a>`:''}<button data-do="plan">Update route</button></div>
+   <section style="margin-top:12px">${o.map(card).join('')}</section>`:''}
+  ${w.length?`<section><div class="head"><h3>Waiting at the restaurant</h3>${w.length>1?'<button data-do="all">Take all</button>':''}</div><div style="margin-top:8px">${w.map(card).join('')}</div></section>`:''}
+  ${!o.length&&!w.length?`<div class="empty">Add an address when an order comes in. Take one or several at a time, and the stops are put in the quickest driving order.</div>`:''}`},
+  shift(){const days=[...new Set([day(Date.now()),...S.orders.filter(o=>o.status==='done').map(o=>day(o.doneAt))])].sort().reverse();if(!days.includes(logDay))logDay=days[0];
+   const d=S.orders.filter(o=>o.status==='done'&&day(o.doneAt)===logDay).sort((a,b)=>b.doneAt-a.doneAt),sum=f=>d.reduce((a,o)=>a+(f(o)||0),0);
+   return `<label>Day<select id="dsel">${days.map(x=>`<option value="${x}" ${x===logDay?'selected':''}>${x===day(Date.now())?'Today':new Date(x+'T12:00').toLocaleDateString([],{weekday:'short',month:'short',day:'numeric',year:'numeric'})}</option>`).join('')}</select></label>
+   <div class="big"><div><b>${d.length}</b>delivered</div><div><b>${money(sum(o=>o.tip))}</b>tips</div><div><b>${money(sum(o=>o.pay==='cash'?o.total:0))}</b>cash owed to restaurant</div><div><b>${sum(o=>o.mi).toFixed(1)}</b>estimated miles</div></div>
+   <section>${d.map(o=>`<div class="log"><div><b>${esc(o.addr)}</b><p class="small dim">${clock(o.doneAt)}${o.name?' · '+esc(o.name):''}${o.pay==='cash'?' · '+money(o.total)+' cash':''} · ${money(o.tip)} tip</p></div><button data-do="undo" data-id="${o.id}">Undo</button></div>`).join('')||'<p class="dim">Deliveries you finish show up here.</p>'}</section>
+   ${days.length>1||d.length?'<button data-do="csv" style="margin-top:14px">Download all days as a spreadsheet</button>':''}`},
+  set(){return `<h2>Settings</h2><form id="sf" style="margin-top:12px"><label>Restaurant name<input id="sname" value="${esc(S.shop.name)}" required></label>
+   <div><p class="small dim">${esc(S.shop.addr)}</p><button type="button" data-do="shop" style="margin-top:6px">Move the restaurant pin</button></div>
+   <div class="two"><label>Zone (miles)<input id="srad" inputmode="decimal" value="${S.radius}"></label><label>Minutes per stop<input id="smin" inputmode="decimal" value="${S.stopMin}"></label></div>
+   <button class="main">Save settings</button></form>
+   <section><h3>Your data</h3><p class="small dim">Deliveries are saved only in this browser. Addresses you type are sent to map services to find them. Clearing browser data erases your history, so keep a backup.</p>
+   <div class="row" style="margin-top:10px"><button data-do="backup">Download backup</button><label class="btn">Restore backup<input id="restore" type="file" accept=".json,application/json" hidden></label><button data-do="purge">Delete deliveries over 30 days old</button></div></section>`}
+};
+function render(){
+  const y=$('panel').scrollTop;$('panel').innerHTML=views[tab]();$('panel').scrollTop=y;
+  document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  drawMap();keepAwake();
+}
+document.querySelector('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;render();$('panel').scrollTop=0}};
+let tt;function toast(m,undo){clearTimeout(tt);$('toast').textContent=m;if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{$('toast').hidden=true;undo()};$('toast').append(b)}else $('toast').style.paddingRight='16px';$('toast').hidden=false;tt=setTimeout(()=>$('toast').hidden=true,7000)}
+
+/* ---------- actions ---------- */
+function take(list){if(!outs().length)S.run=Date.now();list.forEach(o=>{o.status='out';o.seq=99+o.created/1e13;o.run=S.run});save();plan()}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
+const act={
+  add:()=>openOrder(), edit:openOrder, take:o=>take([o]), all:()=>take(waits()), plan:()=>plan(),
+  back(o){o.status='wait';delete o.run;save();plan()},
+  up(o){const l=outs(),i=l.indexOf(o);[l[i-1],l[i]]=[l[i],l[i-1]];l.forEach((x,k)=>x.seq=k);plan(true)},
+  done(o){finishing=o;$('dwho').textContent=[o.name,o.addr].filter(Boolean).join(', ');$('dcash').textContent=o.pay==='cash'?`Collect ${money(o.total)} in cash`:'Already paid';$('dtip').value='';$('donedlg').showModal()},
+  undo(o){o.status='wait';delete o.doneAt;delete o.mi;delete o.tip;delete o.run;save();tab='run';plan()},
+  shop(){pickSpot(S.shop,p=>{Object.assign(S.shop,p,{addr:'Pin placed by hand'});save();render()})},
+  backup(){download(`deliveries-${day(Date.now())}.json`,JSON.stringify(S),'application/json')},
+  csv(){const q=v=>{v=String(v??'');if(/^[=+@-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+    download('deliveries.csv',[['Date','Time','Address','Customer','Payment','Total','Tip','Est. miles'],...S.orders.filter(o=>o.status==='done').sort((a,b)=>a.doneAt-b.doneAt).map(o=>[day(o.doneAt),clock(o.doneAt),o.addr,o.name,o.pay,(+o.total||0).toFixed(2),(+o.tip||0).toFixed(2),(o.mi||0).toFixed(1)])].map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')},
+  purge(){const old=S.orders,keep=old.filter(o=>o.status!=='done'||o.doneAt>Date.now()-30*864e5);S.orders=keep;save();render();toast(`${old.length-keep.length} deleted`,()=>{S.orders=old;save();render()})}
+};
+$('panel').onclick=e=>{const b=e.target.closest('[data-do]');if(!b)return;act[b.dataset.do](get(b.closest('[data-id]')?.dataset.id))};
+$('panel').addEventListener('submit',e=>{e.preventDefault();S.shop.name=$('sname').value.trim();S.radius=num($('srad').value)||6;S.stopMin=num($('smin').value);save();render();toast('Settings saved')});
+$('panel').addEventListener('change',async e=>{
+  if(e.target.id==='dsel'){logDay=e.target.value;render()}
+  if(e.target.id==='restore'){try{const d=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(d.orders)||!isFinite(d.shop?.lat)||!d.orders.every(o=>/^\w+$/.test(o.id)&&isFinite(o.lat)&&isFinite(o.lng)&&['wait','out','done'].includes(o.status)))throw 0;
+    const old=S;S={...START,...d,radius:+d.radius||6,stopMin:+d.stopMin||0};save();plan();toast(`${S.orders.length} deliveries restored`,()=>{S=old;save();plan()})}catch{toast('That file is not a delivery backup.')}}
+});
+let finishing=null;
+$('df').onsubmit=e=>{e.preventDefault();const o=finishing,l=outs(),i=l.indexOf(o);
+  // Miles count the drive to this stop, plus the drive back if it was the last one.
+  if(i===0&&route)o.mi=route.legs[0].mi+(l.length===1?route.legs[1].mi:0);
+  else{const last=S.orders.filter(x=>x.status==='done'&&x.run===S.run).sort((a,b)=>b.doneAt-a.doneAt)[0];o.mi=(miles(last||S.shop,o)+(l.length===1?miles(o,S.shop):0))*1.35}
+  o.status='done';o.doneAt=Date.now();o.tip=num($('dtip').value);save();$('donedlg').close();plan(true);
+  toast('Delivered',()=>{if(!outs().length)S.run=o.run;o.status='out';o.seq=-1;delete o.doneAt;delete o.mi;delete o.tip;save();plan(true)})};
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+
+/* ---------- add or edit ---------- */
+let editing=null,spot=null,timer,lookId=0,options=[];
+function openOrder(o){
+  editing=o||null;spot=o?{lat:o.lat,lng:o.lng,addr:o.addr,pinned:o.pinned}:null;lookId++;
+  $('ot').textContent=o?'Edit delivery':'New delivery';$('odel').hidden=!o;$('hits').hidden=true;
+  $('oaddr').value=o?.addr||'';$('oname').value=o?.name||'';$('ophone').value=o?.phone||'';$('ototal').value=o?.total||'';$('opay').value=o?.pay||'paid';$('onote').value=o?.note||'';
+  $('odue').value=o?.due?new Date(o.due).toTimeString().slice(0,5):'';tell();$('orderdlg').showModal();if(!o)$('oaddr').focus();
+}
+function tell(m){const s=$('ostat');if(m!==undefined){s.className='small dim';s.textContent=m;return}
+  if(!spot){s.className='small dim';s.textContent='Type an address, then tap the match.';return}
+  const d=miles(S.shop,spot);s.className='small '+(d>S.radius?'bad':'dim');s.textContent=`${spot.pinned?'Pin placed by hand':'Address found'}, ${d.toFixed(1)} miles from ${S.shop.name}`+(d>S.radius?`. That is outside your ${S.radius} mile zone.`:'.')}
+const nice=s=>s.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/, Wv\b/,', WV');
+// US Census finds house numbers well but only answers through a script callback.
+function census(q){return new Promise(ok=>{const cb='census'+Math.random().toString(36).slice(2),s=document.createElement('script');
+  const end=v=>{clearTimeout(t);delete window[cb];window[cb]=()=>{};s.remove();ok(v)},t=setTimeout(()=>end([]),7000);
+  window[cb]=j=>end((j.result?.addressMatches||[]).map(m=>({addr:nice(m.matchedAddress),lat:+m.coordinates.y,lng:+m.coordinates.x})));
+  s.onerror=()=>end([]);s.src='https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?'+new URLSearchParams({address:/,/.test(q)?q:q+', Morgantown, WV',benchmark:'Public_AR_Current',format:'jsonp',callback:cb});document.head.append(s)})}
+async function photon(q){try{const {lat,lng}=S.shop,r=await fetch('https://photon.komoot.io/api/?'+new URLSearchParams({q,lat,lon:lng,limit:5,bbox:[lng-.3,lat-.2,lng+.3,lat+.2].join()}),{signal:AbortSignal.timeout(7000)});
+  return (await r.json()).features.map(f=>{const p=f.properties,st=[p.housenumber,p.street].filter(Boolean).join(' ')||p.name;return{addr:[...new Set([p.name,st,p.city,[p.state==='West Virginia'?'WV':p.state,p.postcode].filter(Boolean).join(' ')])].filter(Boolean).join(', '),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],vague:/^\d/.test(q)&&!p.housenumber}})}catch{return[]}}
+const near=o=>miles(S.shop,o)<30;
+function regulars(q){const k=q.toLowerCase(),seen=new Set();return [...S.orders].sort((a,b)=>b.created-a.created).filter(o=>(o.addr+' '+o.name+' '+o.phone).toLowerCase().includes(k)&&!seen.has(o.addr)&&seen.add(o.addr)).slice(0,3).map(o=>({addr:o.addr,lat:o.lat,lng:o.lng,pinned:o.pinned,past:o}))}
+function showHits(){$('hits').innerHTML=options.map((h,i)=>`<button type="button" data-i="${i}">${esc(h.addr)}<br><span class="small dim">${h.past?'Delivered before'+(h.past.name?' to '+esc(h.past.name):''):h.vague?'Street only, no house number':miles(S.shop,h).toFixed(1)+' miles away'}</span></button>`).join('');$('hits').hidden=!options.length}
+async function look(q){const id=++lookId;options=regulars(q);showHits();tell('Searching…');
+  const [c,p]=await Promise.all([/^\d/.test(q)?census(q):[],photon(q)]);if(id!==lookId)return;
+  const seen=new Set(options.map(o=>o.addr));options=[...options,...[...c.filter(near),...p.filter(near)].filter(o=>!seen.has(o.addr)&&seen.add(o.addr)).slice(0,5)];
+  showHits();tell(options.length?'Tap the right address.':'No match. Check the spelling, or place the pin on the map.')}
+$('oaddr').oninput=()=>{const q=$('oaddr').value.trim();
+  if(spot?.pinned){spot.addr=q;return} // a hand-placed pin keeps its spot while the label is typed
+  spot=null;lookId++;clearTimeout(timer);if(q.length<4){options=[];showHits();tell();return}timer=setTimeout(()=>look(q),600)};
+$('hits').onclick=e=>{const b=e.target.closest('button');if(!b)return;const h=options[b.dataset.i];lookId++;spot={addr:h.addr,lat:h.lat,lng:h.lng,pinned:!!h.pinned};$('oaddr').value=h.addr;
+  if(h.past){for(const [f,k] of [['oname','name'],['ophone','phone'],['onote','note']])if(!$(f).value)$(f).value=h.past[k]||''}
+  options=[];showHits();tell();
+  if(h.vague){tell('That match is only the street. Place the pin on the map for the exact house.')}};
+let pickDone=null;
+function pickSpot(at,cb){if(!map)return toast('The map is not loaded.');pickDone=cb;$('pick').hidden=false;map.setView([at.lat,at.lng],17)}
+$('pickok').onclick=()=>{const c=map.getCenter();$('pick').hidden=true;pickDone({lat:c.lat,lng:c.lng})};
+$('pickno').onclick=()=>{$('pick').hidden=true;pickDone(null)};
+$('opin').onclick=()=>{const at=spot||options[0]||S.shop;$('orderdlg').close();lookId++;pickSpot(at,p=>{if(p){spot={...p,addr:$('oaddr').value,pinned:true}}options=[];showHits();tell();$('orderdlg').showModal()})};
+$('of').onsubmit=e=>{e.preventDefault();if(!spot)return tell(options.length?'Tap the right address in the list first.':'This address has no spot on the map yet. Pick a match or place the pin.');
+  let due=null;if($('odue').value){const [h,m]=$('odue').value.split(':'),d=new Date(editing?.created||Date.now());d.setHours(h,m,0,0);if(d<Date.now()-6*36e5)d.setDate(d.getDate()+1);due=+d}
+  const v={addr:$('oaddr').value.trim(),lat:spot.lat,lng:spot.lng,pinned:!!spot.pinned,name:$('oname').value.trim(),phone:$('ophone').value.trim(),total:num($('ototal').value),pay:$('opay').value,note:$('onote').value.trim(),due};
+  const moved=editing?.status==='out'&&(editing.lat!==v.lat||editing.lng!==v.lng);
+  if(editing)Object.assign(editing,v);else S.orders.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),status:'wait',created:Date.now(),seq:0,...v});
+  save();$('orderdlg').close();if(moved)plan();else{render();fit()}};
+$('odel').onclick=()=>{const o=editing;S.orders=S.orders.filter(x=>x!==o);save();$('orderdlg').close();plan();toast('Delivery deleted',()=>{S.orders.push(o);save();plan()})};
+
+render();fit();if(outs().length)plan(true);
+}
+</script>
+</body>
+</html>
